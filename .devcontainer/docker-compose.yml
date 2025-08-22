@@ -1,0 +1,50 @@
+version: '3.8'
+
+services:
+  kafka:
+    image: docker.io/bitnami/kafka:latest
+    volumes:
+      - "../kafka/scripts/run-init-kafka-topics.sh:/docker-entrypoint-initdb.d/run-init-kafka-topics.sh:ro"
+      - "../kafka/scripts/init-kafka-topics.sh:/init-kafka-topics.sh:ro"
+      - "kafka_data:/bitnami/kafka"
+    environment:
+      # KRaft settings
+      - KAFKA_CFG_NODE_ID=0
+      - KAFKA_CFG_PROCESS_ROLES=controller,broker
+      - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@kafka:9093
+      # Listeners
+      - KAFKA_CFG_LISTENERS=PLAINTEXT://:9092,CONTROLLER://:9093
+      - KAFKA_CFG_ADVERTISED_LISTENERS=PLAINTEXT://kafka:9092
+      - KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP=CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,METRICS:PLAINTEXT
+      - KAFKA_CFG_CONTROLLER_LISTENER_NAMES=CONTROLLER
+      - KAFKA_CFG_INTER_BROKER_LISTENER_NAME=PLAINTEXT
+      # Topic configuration
+      - KAFKA_CFG_DEFAULT_TOPIC_CONFIG={"retention.ms":"604800000","min.insync.replicas":"1"}
+
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - "./prometheus.yml:/etc/prometheus/prometheus.yml"
+    depends_on:
+      - kafka
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    volumes:
+      - ..:/workspace
+    depends_on:
+      - kafka
+      - prometheus
+    environment:
+      - DOTNET_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+    working_dir: /workspace
+    stdin_open: true
+    tty: true
+
+volumes:
+  kafka_data:

@@ -1,0 +1,52 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Kafka Producer",
+            "type": "dotnet",
+            "request": "launch",
+            "projectPath": "${workspaceFolder}/src/KafkaTest/KafkaTest.csproj",
+            "args": [
+                "--Kafka:Mode=producer",
+                "--Kafka:RateLimit=100",
+            ],
+            "env": {
+                "ASPNETCORE_ENVIRONMENT": "Development",
+                "ASPNETCORE_URLS": "http://+:8080"
+            },
+            "console": "integratedTerminal",
+            "justMyCode": false
+        },
+        {
+            "name": "Kafka Consumer",
+            "type": "dotnet",
+            "request": "launch",
+            "projectPath": "${workspaceFolder}/src/KafkaTest/KafkaTest.csproj",
+            "args": [
+                "--Kafka:Mode=consumer",
+                "--Kafka:ConsumerGroup=test-group",
+            ],
+            "env": {
+                "ASPNETCORE_ENVIRONMENT": "Development",
+                "ASPNETCORE_URLS": "http://+:8081"
+            },
+            "console": "integratedTerminal",
+            "justMyCode": false
+        },
+        {
+            "name": "Attach to .NET Process",
+            "type": "dotnet",
+            "request": "attach"
+        }
+    ],
+    "compounds": [
+        {
+            "name": "Producer + Consumer",
+            "configurations": [
+                "Kafka Producer",
+                "Kafka Consumer"
+            ],
+            "stopAll": true
+        }
+    ]
+}

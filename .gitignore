@@ -1,0 +1,44 @@
+# .NET
+**/bin/
+**/obj/
+*.user
+*.suo
+*.userprefs
+*.nupkg
+*.swp
+*.sln.docstates
+
+# IDE
+.idea/
+*.swp
+*.swo
+
+# Logs
+*.log
+logs/
+**/logs/
+
+# Runtime
+.publish/
+appsettings.*.json
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Temp files
+tmp/
+temp/
+
+# NuGet
+.nuget/
+packages/
+
+# Local development
+.localhistory/
+
+# Docker compose
+docker-compose.override.yml
+
+# Metrics data
+metrics.json
