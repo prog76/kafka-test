@@ -3,40 +3,33 @@
     "configurations": [
         {
             "name": "Kafka Producer",
-            "type": "dotnet",
+            "type": "coreclr",
             "request": "launch",
-            "projectPath": "${workspaceFolder}/src/KafkaTest/KafkaTest.csproj",
+            "program": "${workspaceFolder}/src/KafkaTest/bin/Debug/net8.0/KafkaTest.dll",
+            "preLaunchTask": "build",
             "args": [
                 "--Kafka:Mode=producer",
                 "--Kafka:RateLimit=100",
+                "--urls=http://localhost:8080"
             ],
-            "env": {
-                "ASPNETCORE_ENVIRONMENT": "Development",
-                "ASPNETCORE_URLS": "http://+:8080"
-            },
+            "envFile": "${workspaceFolder}/skaffold.env.local",
             "console": "integratedTerminal",
             "justMyCode": false
         },
         {
             "name": "Kafka Consumer",
-            "type": "dotnet",
+            "type": "coreclr",
             "request": "launch",
-            "projectPath": "${workspaceFolder}/src/KafkaTest/KafkaTest.csproj",
+            "program": "${workspaceFolder}/src/KafkaTest/bin/Debug/net8.0/KafkaTest.dll",
+            "preLaunchTask": "build",
             "args": [
                 "--Kafka:Mode=consumer",
                 "--Kafka:ConsumerGroup=test-group",
+                "--urls=http://localhost:8081"
             ],
-            "env": {
-                "ASPNETCORE_ENVIRONMENT": "Development",
-                "ASPNETCORE_URLS": "http://+:8081"
-            },
+            "envFile": "${workspaceFolder}/skaffold.env.local",
             "console": "integratedTerminal",
             "justMyCode": false
-        },
-        {
-            "name": "Attach to .NET Process",
-            "type": "dotnet",
-            "request": "attach"
         }
     ],
     "compounds": [

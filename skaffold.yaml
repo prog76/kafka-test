@@ -1,0 +1,36 @@
+apiVersion: skaffold/v4beta1
+kind: Config
+metadata:
+  name: kafka-test-app
+build:
+  artifacts:
+  - image: ghcr.io/prog76/kafka-test-app
+    docker:
+      dockerfile: Dockerfile
+      buildArgs:
+        BUILDKIT_INLINE_CACHE: "1"
+  tagPolicy:
+    gitCommit: {}
+  local:
+    push: false
+
+profiles:
+- name: k8s
+  build:
+    local:
+      push: true
+  deploy:
+    helm:
+      releases:
+      - name: kafka-test-app
+        namespace: "{{.Namespace}}"
+        chartPath: ./chart
+        valuesFiles:
+        - chart/values.yaml
+        - skaffold.k8s.yaml
+        setValueTemplates:
+          image.tag: "{{.IMAGE_TAG_ghcr_io_prog76_kafka_test_app}}"
+          kafka.brokers: "{{.Kafka__Brokers}}"
+          kafka.topic: "{{.Kafka__Topic}}"
+          kafkaTopic.cluster: "{{.StrimziCluster}}"
+          kafkaTopic.namespace: "{{.StrimziNamespace}}"

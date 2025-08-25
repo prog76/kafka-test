@@ -1,0 +1,9 @@
+{{- include "app.deployment" (dict
+  "root" .
+  "name" "consumer"
+) }}
+---
+{{ include "app.deployment" (dict
+  "root" .
+  "name" "producer"
+) }}

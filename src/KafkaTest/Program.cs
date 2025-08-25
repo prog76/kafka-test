@@ -1,14 +1,14 @@
-using System;
-using System.Collections.Generic;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using Confluent.Kafka;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Prometheus;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Serilog;
+
 
 namespace KafkaTest;
 
@@ -50,6 +50,8 @@ public class KafkaWorker : BackgroundService
     private long _errorCount = 0;
     private DateTime _lastReportTime = DateTime.UtcNow;
     private readonly List<double> _latencies = new();
+    private Task? _workerTask;
+    private CancellationTokenSource? _workerCts;
 
     public KafkaWorker(ILogger<KafkaWorker> logger, KafkaSettings settings)
     {
@@ -59,85 +61,102 @@ public class KafkaWorker : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        // Top-level scope for the entire worker
-        using (_logger.BeginScope("Worker: {WorkerMode}, Topic: {WorkerTopic}, Group: {WorkerGroup}, Brokers: {WorkerBrokers}",
-            _settings.Mode, _settings.Topic, _settings.ConsumerGroup, _settings.Brokers))
+        using (_logger.BeginScope(new Dictionary<string, object>
+        {
+            ["WorkerMode"] = _settings.Mode,
+            ["WorkerTopic"] = _settings.Topic,
+            ["WorkerBrokers"] = _settings.Brokers,
+            ["WorkerGroup"] = _settings.ConsumerGroup
+        }))
         {
             _logger.LogInformation("Starting Kafka worker");
 
-            if (_settings.Mode.ToLower() == "producer")
+            // Create a linked cancellation token source
+            _workerCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+
+            // Start the worker in a background task without blocking the web host
+            _workerTask = Task.Run(async () =>
             {
-                await RunProducer(stoppingToken);
-            }
-            else if (_settings.Mode.ToLower() == "consumer")
-            {
-                await RunConsumer(stoppingToken);
-            }
-            else
-            {
-                _logger.LogError("Invalid mode: {Mode}. Use 'producer' or 'consumer'", _settings.Mode);
-            }
+                if (_settings.Mode.ToLower() == "producer")
+                {
+                    await RunProducer(_workerCts.Token);
+                }
+                else if (_settings.Mode.ToLower() == "consumer")
+                {
+                    await RunConsumer(_workerCts.Token);
+                }
+                else
+                {
+                    _logger.LogError("Invalid mode: {Mode}. Use 'producer' or 'consumer'", _settings.Mode);
+                }
+            }, stoppingToken);
+            await _workerTask;
         }
+    }
+
+    public override async Task StopAsync(CancellationToken cancellationToken)
+    {
+        _logger.LogInformation("Stopping Kafka worker");
+        _workerCts?.Cancel();
+        if (_workerTask != null)
+        {
+            await _workerTask.WaitAsync(TimeSpan.FromSeconds(5), cancellationToken);
+        }
+
+        await base.StopAsync(cancellationToken);
     }
 
     private async Task RunProducer(CancellationToken stoppingToken)
     {
         var clientId = $"producer-{Guid.NewGuid()}";
 
-        // Producer-specific scope
-        using (_logger.BeginScope("Producer: RateLimit={ProducerRateLimit}, ClientId={ProducerClientId}",
-            _settings.RateLimit, clientId))
+        _logger.LogInformation("Starting producer");
+
+        var config = new ProducerConfig
         {
-            _logger.LogInformation("Starting producer");
+            BootstrapServers = _settings.Brokers,
+            ClientId = clientId,
+            Acks = Acks.All,
+            LingerMs = 5,
+            BatchSize = 16384
+        };
 
-            var config = new ProducerConfig
+        using var producer = new ProducerBuilder<Null, string>(config).Build();
+
+        var delay = _settings.RateLimit > 0 ? TimeSpan.FromMilliseconds(1000.0 / _settings.RateLimit) : TimeSpan.Zero;
+        var messageId = 0;
+
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
             {
-                BootstrapServers = _settings.Brokers,
-                ClientId = clientId,
-                Acks = Acks.All,
-                LingerMs = 5,
-                BatchSize = 16384
-            };
+                var messageData = new MessageWithTimestamp
+                {
+                    MessageId = ++messageId,
+                    ProducedAt = DateTime.UtcNow,
+                    Data = $"Test message {messageId}"
+                };
 
-            using var producer = new ProducerBuilder<Null, string>(config).Build();
+                var message = new Message<Null, string>
+                {
+                    Value = JsonSerializer.Serialize(messageData)
+                };
 
-            var timer = new Timer(ReportMetrics, null, TimeSpan.Zero, TimeSpan.FromSeconds(10));
+                var deliveryResult = await producer.ProduceAsync(_settings.Topic, message, stoppingToken);
 
-            var delay = _settings.RateLimit > 0 ? TimeSpan.FromMilliseconds(1000.0 / _settings.RateLimit) : TimeSpan.Zero;
-            var messageId = 0;
+                Interlocked.Increment(ref _messageCount);
+                MessagesProduced.Inc();
 
-            while (!stoppingToken.IsCancellationRequested)
+                if (_settings.RateLimit > 0)
+                {
+                    await Task.Delay(delay, stoppingToken);
+                }
+            }
+            catch (Exception ex)
             {
-                try
-                {
-                    var messageData = new MessageWithTimestamp
-                    {
-                        MessageId = ++messageId,
-                        ProducedAt = DateTime.UtcNow,
-                        Data = $"Test message {messageId}"
-                    };
-
-                    var message = new Message<Null, string>
-                    {
-                        Value = JsonSerializer.Serialize(messageData)
-                    };
-
-                    var deliveryResult = await producer.ProduceAsync(_settings.Topic, message, stoppingToken);
-
-                    Interlocked.Increment(ref _messageCount);
-                    MessagesProduced.Inc();
-
-                    if (_settings.RateLimit > 0)
-                    {
-                        await Task.Delay(delay, stoppingToken);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Interlocked.Increment(ref _errorCount);
-                    ErrorsTotal.Inc();
-                    _logger.LogError(ex, "Error producing message");
-                }
+                Interlocked.Increment(ref _errorCount);
+                ErrorsTotal.Inc();
+                _logger.LogError(ex, "Error producing message");
             }
         }
     }
@@ -146,28 +165,26 @@ public class KafkaWorker : BackgroundService
     {
         var clientId = $"consumer-{Guid.NewGuid()}";
 
-        // Consumer-specific scope
-        using (_logger.BeginScope("Consumer: GroupId={ConsumerGroupId}, ClientId={ConsumerClientId}",
-            _settings.ConsumerGroup, clientId))
+        _logger.LogInformation("Starting consumer");
+
+        var config = new ConsumerConfig
         {
-            _logger.LogInformation("Starting consumer");
+            BootstrapServers = _settings.Brokers,
+            GroupId = _settings.ConsumerGroup,
+            AutoOffsetReset = AutoOffsetReset.Earliest,
+            EnableAutoCommit = true,
+            ClientId = clientId,
+            EnableAutoOffsetStore = true,
+            StatisticsIntervalMs = 5000
+        };
 
-            var config = new ConsumerConfig
-            {
-                BootstrapServers = _settings.Brokers,
-                GroupId = _settings.ConsumerGroup,
-                AutoOffsetReset = AutoOffsetReset.Earliest,
-                EnableAutoCommit = true,
-                ClientId = clientId,
-                EnableAutoOffsetStore = false,
-                StatisticsIntervalMs = 5000
-            };
+        using var consumer = new ConsumerBuilder<Ignore, string>(config).Build();
+        consumer.Subscribe(_settings.Topic);
 
-            using var consumer = new ConsumerBuilder<Ignore, string>(config).Build();
-            consumer.Subscribe(_settings.Topic);
+        var timer = new Timer(ReportMetrics, null, TimeSpan.Zero, TimeSpan.FromSeconds(10));
 
-            var timer = new Timer(ReportMetrics, null, TimeSpan.Zero, TimeSpan.FromSeconds(10));
-
+        try
+        {
             while (!stoppingToken.IsCancellationRequested)
             {
                 try
@@ -176,35 +193,22 @@ public class KafkaWorker : BackgroundService
 
                     if (consumeResult.Message != null)
                     {
-                        try
+                        var messageData = JsonSerializer.Deserialize<MessageWithTimestamp>(consumeResult.Message.Value);
+                        if (messageData != null)
                         {
-                            var messageData = JsonSerializer.Deserialize<MessageWithTimestamp>(consumeResult.Message.Value);
-                            if (messageData != null)
+                            var consumedAt = DateTime.UtcNow;
+                            messageData.ConsumedAt = consumedAt;
+                            messageData.LatencyMs = (consumedAt - messageData.ProducedAt).TotalMilliseconds;
+
+                            lock (_latencies)
                             {
-                                var consumedAt = DateTime.UtcNow;
-                                messageData.ConsumedAt = consumedAt;
-                                messageData.LatencyMs = (consumedAt - messageData.ProducedAt).TotalMilliseconds;
-
-                                lock (_latencies)
-                                {
-                                    _latencies.Add(messageData.LatencyMs.Value);
-                                    MessageLatency.Observe(messageData.LatencyMs.Value);
-                                }
-
-                                Interlocked.Increment(ref _messageCount);
-                                MessagesConsumed.Inc();
-
-                                // Store offset to commit it
-                                consumer.StoreOffset(consumeResult);
+                                _latencies.Add(messageData.LatencyMs.Value);
+                                MessageLatency.Observe(messageData.LatencyMs.Value);
                             }
-                        }
-                        catch (JsonException ex)
-                        {
-                            _logger.LogError(ex, "Error deserializing message");
-                        }
 
-                        // Simulate some processing time
-                        await Task.Delay(TimeSpan.FromMilliseconds(1), stoppingToken);
+                            Interlocked.Increment(ref _messageCount);
+                            MessagesConsumed.Inc();
+                        }
                     }
                 }
                 catch (ConsumeException ex)
@@ -212,9 +216,12 @@ public class KafkaWorker : BackgroundService
                     Interlocked.Increment(ref _errorCount);
                     ErrorsTotal.Inc();
 
-                    // Message processing error with structured logging
                     _logger.LogError(ex, "Error consuming message: Topic={ErrorTopic}, Partition={ErrorPartition}, Offset={ErrorOffset}",
                         ex.ConsumerRecord?.Topic, ex.ConsumerRecord?.Partition, ex.ConsumerRecord?.Offset);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
                 }
                 catch (Exception ex)
                 {
@@ -223,6 +230,11 @@ public class KafkaWorker : BackgroundService
                     _logger.LogError(ex, "Unexpected error");
                 }
             }
+        }
+        finally
+        {
+            timer?.Dispose();
+            consumer.Close();
         }
     }
 
@@ -250,7 +262,6 @@ public class KafkaWorker : BackgroundService
             }
         }
 
-        // Structured metrics logging without scope
         _logger.LogInformation(
             "Performance metrics: MessagesTotal={MessagesTotal}, MessagesPerSecond={MessagesPerSecond}, " +
             "ErrorsTotal={ErrorsTotal}, AverageLatencyMs={AverageLatencyMs}, MaxLatencyMs={MaxLatencyMs}, " +
@@ -274,52 +285,63 @@ public class KafkaWorker : BackgroundService
         }
         return sum / values.Count;
     }
-
-    private double CalculatePercentile(List<double> values, double percentile)
-    {
-        if (values.Count == 0) return 0;
-
-        var index = (int)Math.Ceiling(percentile * values.Count) - 1;
-        index = Math.Max(0, Math.Min(index, values.Count - 1));
-        return values[index];
-    }
 }
 
 public class Program
 {
     public static void Main(string[] args)
     {
-        var host = Host.CreateDefaultBuilder(args)
-            .ConfigureAppConfiguration((context, config) =>
-            {
-                config.AddJsonFile("appsettings.json", optional: true, reloadOnChange: true)
-                      .AddEnvironmentVariables()
-                      .AddCommandLine(args);
-            })
-            .ConfigureServices((context, services) =>
-            {
-                // Configure Kafka settings
-                var kafkaSettings = context.Configuration.GetSection("Kafka").Get<KafkaSettings>();
-                services.AddSingleton(kafkaSettings ?? new KafkaSettings());
-
-                services.AddHostedService<KafkaWorker>();
-            })
-            .ConfigureLogging((context, logging) =>
-            {
-                logging.ClearProviders();
-                logging.AddJsonConsole(options =>
-                {
-                    options.JsonWriterOptions = new JsonWriterOptions
-                    {
-                        Indented = true
-                    };
-                    options.IncludeScopes = true;
-                    options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
-                });
-            })
-            .UseConsoleLifetime()
+        // Read configuration first
+        var configuration = new ConfigurationBuilder()
+            .AddJsonFile("appsettings.json")
+            .AddJsonFile($"appsettings.{Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") ?? "Production"}.json", true)
+            .AddEnvironmentVariables()
+            .AddCommandLine(args) // Add this to properly handle command line args
             .Build();
 
-        host.Run();
+        // Configure Serilog
+        Log.Logger = new LoggerConfiguration()
+            .ReadFrom.Configuration(configuration)
+            .CreateLogger();
+
+        try
+        {
+            Log.Information("Starting KafkaTest application");
+
+            var builder = WebApplication.CreateBuilder(args);
+
+            // Use Serilog instead of default logging
+            builder.Host.UseSerilog();
+
+            builder.Services.AddControllers();
+
+            var kafkaSettings = builder.Configuration.GetSection("Kafka").Get<KafkaSettings>();
+            builder.Services.AddSingleton(kafkaSettings ?? new KafkaSettings());
+
+            builder.Services.AddHostedService<KafkaWorker>();
+
+            var app = builder.Build();
+
+            app.UseRouting();
+
+            app.UseEndpoints(endpoints =>
+            {
+                endpoints.MapMetrics();
+                endpoints.MapGet("/", async context =>
+                {
+                    await context.Response.WriteAsync("Metrics available at /metrics");
+                });
+            });
+
+            app.Run();
+        }
+        catch (Exception ex)
+        {
+            Log.Fatal(ex, "Application terminated unexpectedly");
+        }
+        finally
+        {
+            Log.CloseAndFlush();
+        }
     }
 }

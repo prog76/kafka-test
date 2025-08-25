@@ -1,0 +1,47 @@
+labels:
+  app.kubernetes.io/part-of: kafka-test
+
+consumer:
+  replicas: 2
+  env:
+    Kafka__ConsumerGroup: test-group
+
+producer:
+  replicas: 1
+  env:
+    Kafka__RateLimit: 100
+
+env: {}
+
+image:
+  repository: ghcr.io/prog76/kafka-test-app
+  tag: latest
+
+kafka:
+  brokers: kafka:9092
+  topic: test-topic
+
+resources:
+  requests:
+    memory: 256Mi
+    cpu: 250m
+  limits:
+    memory: 512Mi
+    cpu: 500m
+
+kafkaTopic:
+  enabled: true
+  cluster: dev
+  namespace: default
+  partitions: 10
+  replicas: 1
+  config:
+    segment.bytes: 100000
+    cleanup.policy: delete
+
+podMonitor:
+  enabled: true
+  podMetricsEndpoints:
+  - port: metrics
+    path: /metrics
+    interval:  15s

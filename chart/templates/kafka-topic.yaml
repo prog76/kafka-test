@@ -1,0 +1,12 @@
+{{- if .Values.kafkaTopic.enabled }}
+apiVersion: kafka.strimzi.io/v1beta2
+kind: KafkaTopic
+metadata:
+  name: {{ .Values.kafka.topic }}
+  namespace: {{ .Values.kafkaTopic.namespace }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+    strimzi.io/cluster: {{ .Values.kafkaTopic.cluster }}
+spec:
+  {{- toYaml (omit .Values.kafkaTopic "enabled" "cluster" "namespace" )| nindent 2 }}
+{{- end }}

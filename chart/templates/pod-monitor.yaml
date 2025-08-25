@@ -1,0 +1,14 @@
+{{- if .Values.podMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: {{ include "name" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "app.labels" . | nindent 6 }}
+    {{- toYaml (omit .Values.podMonitor "enabled") | nindent 2 }}
+
+{{- end }}
