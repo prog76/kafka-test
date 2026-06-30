@@ -8,6 +8,7 @@ helm install kafka-app . \
   --set namespace=production \
   --set consumer.replicas=3 \
   --set producer.env.Kafka__RateLimit=200 \
+  --set producer.env.Kafka__Acks=leader \
   --set kafka.topic=prod-topic
 
 ## Override image

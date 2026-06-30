@@ -40,10 +40,21 @@ dotnet run --project src/KafkaTest -- \
     --Kafka:Brokers=localhost:9092
 ```
 
-### Kubernetes Deployment
+### Kubernetes Deployment (remote)
+This repo’s `make` targets deploy to your remote Kubernetes cluster (Strimzi-managed Kafka) and do not manage the local Docker Compose setup.
+
 ```bash
-# Deploy to Kubernetes using Kustomize
-kubectl apply -k deploy/
+make env=dev apply-k8s     # DEV deploy (creates KafkaTopic via Strimzi)
+make env=dev auto-k8s      # DEV watch+auto-deploy
+
+make env=prod apply-k8s    # PROD deploy (app-only; no KafkaTopic interaction)
+make env=prod auto-k8s     # PROD watch+auto-deploy
+
+make env=dev clean-k8s     # uninstall the Helm release created by this repo
+make env=prod clean-k8s    # uninstall the Helm release created by this repo
+
+make env=dev dry-k8s       # print rendered Helm templates
+make env=prod dry-k8s      # print rendered Helm templates
 ```
 
 ### Monitoring
@@ -81,11 +92,13 @@ The application provides:
    - `kafka_errors_total`
    - `kafka_message_rate`
    - `kafka_message_latency` (histogram)
+   - `kafka_producer_produce_time_ms` (histogram)
 
 ## Configuration Options
 
 - **Mode**: `producer` or `consumer`
 - **Rate Limit**: Messages per second (0 for unlimited)
+- **Acks**: Kafka producer request acks (`all`, `leader`, `none`/`0`)
 - **Consumer Group**: Consumer group ID
 - **Topic**: Kafka topic name
 - **Brokers**: Comma-separated broker list
@@ -95,7 +108,7 @@ The application provides:
 Single-node Kafka with KRaft (no Zookeeper):
 - Broker: localhost:9092
 - Metrics: localhost:9094
-- Pre-created topic: `test-topic` with 3 partitions
+- Pre-created topic: `test-topic` with 40 partitions (3 replicas)
 
 ## Kubernetes Deployment
 
@@ -109,6 +122,16 @@ The application can be deployed to Kubernetes with Strimzi Kafka operator:
 ### Prerequisites
 - Strimzi Kafka operator installed
 - Kubernetes cluster with access to GHCR images
+
+Remote deployment settings are controlled by:
+- `skaffold.k8s-dev.env` (DEV): KafkaTopic is created via Strimzi
+- `skaffold.k8s-prod.env` (PROD): KafkaTopic is NOT created (app-only deploy)
+
+Both files can optionally set `KubeContext` to control `--kube-context` for `skaffold`.
+
+`skaffold.k8s.env` is kept as an old/legacy file name and is no longer the default env file selected by `make`.
+
+Local development is expected to use Docker Compose + the VS Code launch configurations in `.vscode/launch.json`, which load `skaffold.local.env` for `localhost` connectivity.
 
 ## Architecture
 

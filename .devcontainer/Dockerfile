@@ -4,6 +4,7 @@ FROM mcr.microsoft.com/dotnet/sdk:8.0
 RUN apt-get update && apt-get install -y \
     curl \
     jq \
+    make \
     sudo \
     && rm -rf /var/lib/apt/lists/*
 RUN curl -LO https://dl.k8s.io/release/v1.32.0/bin/linux/amd64/kubectl && \

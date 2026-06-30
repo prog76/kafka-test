@@ -2,7 +2,7 @@ version: '3.8'
 
 services:
   kafka:
-    image: docker.io/bitnami/kafka:latest
+    image: docker.io/bitnamilegacy/kafka:latest
     volumes:
       - "../kafka/scripts/run-init-kafka-topics.sh:/docker-entrypoint-initdb.d/run-init-kafka-topics.sh:ro"
       - "../kafka/scripts/init-kafka-topics.sh:/init-kafka-topics.sh:ro"
@@ -45,6 +45,11 @@ services:
       - seccomp:unconfined
     environment:
       - DOTNET_ENVIRONMENT=Development
+      # Make registry/repo configurable for local helm-only deploys and tooling.
+      # Note: Skaffold's build/push registry is configured in `skaffold.yaml` (hardcoded today).
+      - IMAGE_REPOSITORY=${IMAGE_REPOSITORY:-docker.io/prog76/kafka-test-app}
+      - IMAGE_TAG=${IMAGE_TAG:-latest}
+      - PRODUCER_ACKS=${PRODUCER_ACKS:-all}
     working_dir: /workspace
     stdin_open: true
     tty: true

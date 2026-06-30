@@ -1,5 +1,6 @@
 labels:
   app.kubernetes.io/part-of: kafka-test
+  ls_domain_name: kafka-test
 
 consumer:
   replicas: 2
@@ -10,16 +11,23 @@ producer:
   replicas: 1
   env:
     Kafka__RateLimit: 100
+    # Overridden by Skaffold setValueTemplates via Kafka__Acks
+    Kafka__Acks: all
 
-env: {}
+env:
+  Serilog__WriteTo__0__Args__formatter: Serilog.Formatting.Compact.CompactJsonFormatter,Serilog.Formatting.Compact
+  # Exposed by app (Prometheus scrapes /metrics)
+  urls: http://0.0.0.0:8080
 
 image:
-  repository: ghcr.io/prog76/kafka-test-app
-  tag: latest
+  # Overridden by Skaffold setValueTemplates.
+  repository: ""
+  tag: ""
 
 kafka:
-  brokers: kafka:9092
-  topic: test-topic
+  # Overridden by Skaffold setValueTemplates.
+  brokers: ""
+  topic: ""
 
 resources:
   requests:
@@ -31,16 +39,20 @@ resources:
 
 kafkaTopic:
   enabled: true
-  cluster: dev
-  namespace: default
-  partitions: 10
-  replicas: 1
+  # Overridden by Skaffold setValueTemplates.
+  cluster: ""
+  namespace: ""
+  partitions: 40
+  replicas: 3
   config:
     segment.bytes: 100000
     cleanup.policy: delete
 
 podMonitor:
   enabled: true
+  podTargetLabels:
+    - ls_domain_name
+    - app
   podMetricsEndpoints:
   - port: metrics
     path: /metrics

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Diagnostics;
 using Confluent.Kafka;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -28,6 +29,8 @@ public class KafkaSettings
     public string ConsumerGroup { get; set; } = "group";
     public int RateLimit { get; set; } = 100;
     public string Mode { get; set; } = "producer";
+    // Maps to Kafka producer request acks. Supported values: "all", "leader", "none"/"0".
+    public string Acks { get; set; } = "all";
 }
 
 public class KafkaWorker : BackgroundService
@@ -43,7 +46,16 @@ public class KafkaWorker : BackgroundService
     private static readonly Histogram MessageLatency = Metrics.CreateHistogram("kafka_message_latency", "Message latency in milliseconds",
         new HistogramConfiguration
         {
-            Buckets = Histogram.LinearBuckets(start: 0, width: 10, count: 50)
+            Buckets = Histogram.ExponentialBuckets(start: 1, factor: 2, count: 14)
+        });
+
+    private static readonly Histogram ProducerProduceTimeMs = Metrics.CreateHistogram(
+        "kafka_producer_produce_time_ms",
+        "Producer ProduceAsync duration in milliseconds (delivery/ack completion time)",
+        new HistogramConfiguration
+        {
+            // Same buckets for producer time
+            Buckets = Histogram.ExponentialBuckets(start: 1, factor: 2, count: 14)
         });
 
     private long _messageCount = 0;
@@ -66,7 +78,8 @@ public class KafkaWorker : BackgroundService
             ["WorkerMode"] = _settings.Mode,
             ["WorkerTopic"] = _settings.Topic,
             ["WorkerBrokers"] = _settings.Brokers,
-            ["WorkerGroup"] = _settings.ConsumerGroup
+            ["WorkerGroup"] = _settings.ConsumerGroup,
+            ["WorkerAcks"] = _settings.Acks
         }))
         {
             _logger.LogInformation("Starting Kafka worker");
@@ -116,7 +129,7 @@ public class KafkaWorker : BackgroundService
         {
             BootstrapServers = _settings.Brokers,
             ClientId = clientId,
-            Acks = Acks.All,
+            Acks = ParseAcks(_settings.Acks),
             LingerMs = 5,
             BatchSize = 16384
         };
@@ -142,7 +155,10 @@ public class KafkaWorker : BackgroundService
                     Value = JsonSerializer.Serialize(messageData)
                 };
 
+                var sw = Stopwatch.StartNew();
                 var deliveryResult = await producer.ProduceAsync(_settings.Topic, message, stoppingToken);
+                sw.Stop();
+                ProducerProduceTimeMs.Observe(sw.Elapsed.TotalMilliseconds);
 
                 Interlocked.Increment(ref _messageCount);
                 MessagesProduced.Inc();
@@ -159,6 +175,21 @@ public class KafkaWorker : BackgroundService
                 _logger.LogError(ex, "Error producing message");
             }
         }
+    }
+
+    private static Acks ParseAcks(string? value)
+    {
+        var normalized = (value ?? string.Empty).Trim().ToLowerInvariant();
+        return normalized switch
+        {
+            "all" => Acks.All,
+            "leader" => Acks.Leader,
+            "none" => Acks.None,
+            "0" => Acks.None,
+            "-1" => Acks.All,
+            "1" => Acks.Leader,
+            _ => Acks.All
+        };
     }
 
     private async Task RunConsumer(CancellationToken stoppingToken)

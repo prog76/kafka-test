@@ -12,7 +12,7 @@
                 "--Kafka:RateLimit=100",
                 "--urls=http://localhost:8080"
             ],
-            "envFile": "${workspaceFolder}/skaffold.env.local",
+            "envFile": "${workspaceFolder}/skaffold.local.env",
             "console": "integratedTerminal",
             "justMyCode": false
         },
@@ -27,7 +27,7 @@
                 "--Kafka:ConsumerGroup=test-group",
                 "--urls=http://localhost:8081"
             ],
-            "envFile": "${workspaceFolder}/skaffold.env.local",
+            "envFile": "${workspaceFolder}/skaffold.local.env",
             "console": "integratedTerminal",
             "justMyCode": false
         }

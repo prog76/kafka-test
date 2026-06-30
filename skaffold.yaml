@@ -4,7 +4,7 @@ metadata:
   name: kafka-test-app
 build:
   artifacts:
-  - image: ghcr.io/prog76/kafka-test-app
+  - image: kafka-test-app
     docker:
       dockerfile: Dockerfile
       buildArgs:
@@ -27,10 +27,13 @@ profiles:
         chartPath: ./chart
         valuesFiles:
         - chart/values.yaml
-        - skaffold.k8s.yaml
         setValueTemplates:
-          image.tag: "{{.IMAGE_TAG_ghcr_io_prog76_kafka_test_app}}"
+          image.tag: "{{.IMAGE_TAG_kafka_test_app}}"
+          image.repository: "{{.IMAGE_REPO_kafka_test_app}}"
           kafka.brokers: "{{.Kafka__Brokers}}"
           kafka.topic: "{{.Kafka__Topic}}"
+          producer.env.Kafka__Acks: "{{.Kafka__Acks}}"
+          kafkaTopic.enabled: "{{.KafkaTopicEnabled}}"
+          podMonitor.enabled: "{{.PodMonitorEnabled}}"
           kafkaTopic.cluster: "{{.StrimziCluster}}"
           kafkaTopic.namespace: "{{.StrimziNamespace}}"

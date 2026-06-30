@@ -14,3 +14,7 @@
 appsettings.*.json
 
 skaffold.env
+skaffold.local.env
+skaffold.k8s.env
+skaffold.k8s-dev.env
+skaffold.k8s-prod.env
